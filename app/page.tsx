@@ -72,21 +72,7 @@ async function wavToMp3(blob:Blob){
  let offset=12,dataOffset=-1,dataSize=0;
  while(offset+8<=buffer.byteLength){const id=view.getUint32(offset,false),size=view.getUint32(offset+4,true);if(id===0x64617461){dataOffset=offset+8;dataSize=size;break;}offset+=8+size+(size%2);}
  if(dataOffset<0||bits!==16||channels!==1)throw new Error("Formato audio non supportato per la conversione MP3.");
- // @ts-ignore LameJS source modules are CommonJS and have no bundled TypeScript declarations.
- const [lameModule,modeModule,lameCoreModule,bitStreamModule]=await Promise.all([
-  import("lamejs"),
-  import("lamejs/src/js/MPEGMode"),
-  import("lamejs/src/js/Lame"),
-  import("lamejs/src/js/BitStream")
- ]);
- const unwrap=(module:any)=>module?.default??module;
- const lame=unwrap(lameModule);
- // LameJS references these modules as globals internally; expose them explicitly
- // to keep the encoder working with Next.js/Webpack module scoping.
- const root=globalThis as any;
- root.MPEGMode=unwrap(modeModule);
- root.Lame=unwrap(lameCoreModule);
- root.BitStream=unwrap(bitStreamModule);
+ const lame=await import("@breezystack/lamejs");
  const Mp3Encoder=lame.Mp3Encoder;
  if(!Mp3Encoder)throw new Error("Encoder MP3 non disponibile.");
  const encoder=new Mp3Encoder(1,sampleRate,128),pcm=new Int16Array(buffer,dataOffset,dataSize/2),parts:ArrayBuffer[]=[];
