@@ -51,7 +51,7 @@ export async function POST(request: NextRequest) {
   const voice = typeof body.voice === "string" ? body.voice : "Kore";
   const speed = typeof body.speed === "number" ? Math.min(1.5, Math.max(0.75, body.speed)) : 1;
 
-  if (!text || text.length > 3800) return NextResponse.json({ error: "INVALID_TEXT", message: "Il testo deve contenere da 1 a 3.800 caratteri." }, { status: 400 });
+  if (!text || text.length > 4000) return NextResponse.json({ error: "INVALID_TEXT", message: "Il testo deve contenere da 1 a 4.000 caratteri." }, { status: 400 });
   if (!VOICES.includes(voice)) return NextResponse.json({ error: "INVALID_VOICE", message: "La voce selezionata non è supportata." }, { status: 400 });
 
   const payload = {
