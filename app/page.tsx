@@ -4,7 +4,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 type Chapter = { title: string; text: string; page: number };
 type Stage = "idle" | "parsing" | "synthesizing" | "packaging" | "done" | "error";
 type Voice = "Zephyr"|"Puck"|"Charon"|"Kore"|"Fenrir"|"Leda"|"Orus"|"Aoede"|"Callirrhoe"|"Autonoe";
-const MAX_BYTES=25*1024*1024, MAX_PAGES=500, CHUNK_SIZE=3800;
+const MAX_BYTES=25*1024*1024, MAX_PAGES=500, CHUNK_SIZE=3600;
 const TTS_REQUEST_INTERVAL=21_000;
 const wait=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
 async function waitWithCountdown(seconds:number,onTick:(remaining:number)=>void,cancelled:()=>boolean){
