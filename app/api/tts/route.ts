@@ -1,27 +1,81 @@
 import { NextRequest, NextResponse } from "next/server";
+
 export const runtime = "nodejs";
 export const maxDuration = 60;
+
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+const VOICES = ["Zephyr", "Puck", "Charon", "Kore", "Fenrir", "Leda", "Orus", "Aoede", "Callirrhoe", "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome", "Algenib", "Rasalgethi", "Laomedeia", "Achernar", "Alnilam", "Schedar", "Gacrux", "Pulcherrima", "Achird", "Zubenelgenubi", "Vindemiatrix", "Sadachbia", "Sadaltager", "Sulafat"];
+
+function getPaceStyle(speed: number) {
+  if (speed < 0.9) return `Read this as a natural Italian audiobook narration, clearly and calmly, at a slow pace (${speed.toFixed(1)}x).`;
+  if (speed > 1.1) return `Read this as a natural Italian audiobook narration, clearly and fluidly, at a brisk pace (${speed.toFixed(1)}x).`;
+  return "Read this as a natural Italian audiobook narration, with clear diction and a natural, steady pace.";
+}
+
 export async function POST(request: NextRequest) {
-  const key = process.env.OPENAI_API_KEY;
-  if (!key) return NextResponse.json({ error: "TTS_NOT_CONFIGURED", message: "Configura OPENAI_API_KEY nelle variabili d'ambiente di Vercel." }, { status: 503 });
-  let body: { text?: string; voice?: string; model?: string; speed?: number };
-  try { body = await request.json(); } catch { return NextResponse.json({ error: "INVALID_JSON" }, { status: 400 }); }
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) return NextResponse.json({ error: "TTS_NOT_CONFIGURED", message: "Configura GEMINI_API_KEY nelle variabili d'ambiente di Vercel." }, { status: 503 });
+
+  let body: { text?: string; voice?: string; speed?: number };
+  try { body = await request.json(); }
+  catch { return NextResponse.json({ error: "INVALID_JSON" }, { status: 400 }); }
+
   const text = typeof body.text === "string" ? body.text.trim() : "";
-  const voice = typeof body.voice === "string" ? body.voice : "alloy";
-  const model = body.model === "tts-1" ? "tts-1" : "gpt-4o-mini-tts";
+  const voice = typeof body.voice === "string" ? body.voice : "Kore";
   const speed = typeof body.speed === "number" ? Math.min(1.5, Math.max(0.75, body.speed)) : 1;
+
   if (!text || text.length > 3800) return NextResponse.json({ error: "INVALID_TEXT", message: "Il testo deve contenere da 1 a 3.800 caratteri." }, { status: 400 });
-  if (!["alloy","ash","ballad","coral","echo","fable","onyx","nova","sage","shimmer"].includes(voice)) return NextResponse.json({ error: "INVALID_VOICE" }, { status: 400 });
+  if (!VOICES.includes(voice)) return NextResponse.json({ error: "INVALID_VOICE", message: "La voce selezionata non è supportata." }, { status: 400 });
+
+  const payload = {
+    model: "gemini-3.8-flash-tts",
+    input: [{ type: "user_input", content: [{
+      type: "text",
+      text,
+      annotations: [{ type: "speech_metadata", style: getPaceStyle(speed) }]
+    }] }],
+    response_format: { type: "audio" },
+    generation_config: { speech_config: [{ voice }] }
+  };
+
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
-      const response = await fetch("https://api.openai.com/v1/audio/speech", { method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify({ model, voice, input: text, speed, response_format: "mp3" }), cache: "no-store" });
-      if (response.ok) { const audio = await response.arrayBuffer(); return new NextResponse(audio, { headers: { "Content-Type": "audio/mpeg", "Cache-Control": "private, no-store", "Content-Length": String(audio.byteLength) } }); }
+      const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+        method: "POST",
+        headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        cache: "no-store"
+      });
+
+      if (response.ok) {
+        const result = await response.json();
+        const audio = result.output_audio?.data ?? result.steps
+          ?.filter((step: { type?: string }) => step.type === "model_output")
+          .flatMap((step: { content?: Array<{ type?: string; data?: string }> }) => step.content ?? [])
+          .find((part: { type?: string; data?: string }) => part.type === "audio" && typeof part.data === "string")?.data;
+        if (!audio) return NextResponse.json({ error: "TTS_EMPTY_AUDIO", message: "Gemini non ha restituito una traccia audio." }, { status: 502 });
+
+        const buffer = Buffer.from(audio, "base64");
+        return new NextResponse(buffer, { headers: {
+          "Content-Type": "audio/wav",
+          "Cache-Control": "private, no-store",
+          "Content-Length": String(buffer.byteLength)
+        } });
+      }
+
       const detail = await response.text();
-      if ((response.status === 429 || response.status >= 500) && attempt < 3) { await wait(Math.min(8000, 700 * 2 ** attempt)); continue; }
-      const code = response.status === 429 ? "TTS_RATE_LIMIT" : response.status === 401 ? "TTS_AUTH_FAILED" : response.status === 413 ? "TTS_INPUT_TOO_LARGE" : "TTS_PROVIDER_ERROR";
+      if ((response.status === 429 || response.status >= 500) && attempt < 3) {
+        await wait(Math.min(8000, 700 * 2 ** attempt));
+        continue;
+      }
+      const code = response.status === 429 ? "TTS_RATE_LIMIT"
+        : response.status === 401 || response.status === 403 ? "TTS_AUTH_FAILED"
+        : response.status === 400 ? "TTS_INVALID_REQUEST" : "TTS_PROVIDER_ERROR";
       return NextResponse.json({ error: code, message: detail.slice(0, 500) }, { status: response.status >= 400 && response.status < 600 ? response.status : 502 });
-    } catch (error) { if (attempt === 3) return NextResponse.json({ error: "TTS_NETWORK_ERROR", message: error instanceof Error ? error.message : "Errore di rete" }, { status: 502 }); await wait(700 * 2 ** attempt); }
+    } catch (error) {
+      if (attempt === 3) return NextResponse.json({ error: "TTS_NETWORK_ERROR", message: error instanceof Error ? error.message : "Errore di rete" }, { status: 502 });
+      await wait(700 * 2 ** attempt);
+    }
   }
   return NextResponse.json({ error: "TTS_FAILED" }, { status: 502 });
 }
