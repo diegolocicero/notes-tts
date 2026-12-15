@@ -16,7 +16,7 @@
     "react-dom": "^19.1.1",
     "@mediapipe/tasks-audio": "1.4.0",
     "@supabase/supabase-js": "^2.89.0",
-    "lamejs": "github:zhuker/lamejs"
+    "@breezystack/lamejs": "1.2.7"
   },
   "devDependencies": {
     "@types/jszip": "^3.4.0",
