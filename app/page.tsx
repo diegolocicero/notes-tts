@@ -65,6 +65,24 @@ function floatSamplesToWav(samples:Float32Array,sampleRate:number){
  write(0,"RIFF");view.setUint32(4,36+pcm.byteLength,true);write(8,"WAVE");write(12,"fmt ");view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);view.setUint32(24,sampleRate,true);view.setUint32(28,sampleRate*2,true);view.setUint16(32,2,true);view.setUint16(34,16,true);write(36,"data");view.setUint32(40,pcm.byteLength,true);
  return new Blob([header,pcm.buffer as ArrayBuffer],{type:"audio/wav"});
 }
+let lameScriptPromise:Promise<{Mp3Encoder:any}>|null=null;
+async function loadLameEncoder():Promise<{Mp3Encoder:any}>{
+ if(typeof window==="undefined")throw new Error("Encoder MP3 disponibile solo nel browser.");
+ const current=(window as any).lamejs;
+ if(current?.Mp3Encoder)return current;
+ if(!lameScriptPromise){
+  lameScriptPromise=new Promise((resolve,reject)=>{
+   const existing=document.querySelector<HTMLScriptElement>('script[data-notes-lamejs="true"]');
+   const script=existing||document.createElement("script");
+   const finish=()=>{const api=(window as any).lamejs;if(api?.Mp3Encoder)resolve(api);else reject(new Error("La libreria MP3 è stata caricata ma non espone Mp3Encoder."));};
+   script.addEventListener("load",finish,{once:true});
+   script.addEventListener("error",()=>reject(new Error("Impossibile caricare l'encoder MP3.")),{once:true});
+   if(!existing){script.src="https://cdn.jsdelivr.net/npm/@breezystack/lamejs@1.2.7/dist/lamejs.iife.js";script.async=true;script.dataset.notesLamejs="true";document.head.appendChild(script);}
+   else if((window as any).lamejs)finish();
+  }).catch(error=>{lameScriptPromise=null;throw error;});
+ }
+ return lameScriptPromise;
+}
 async function wavToMp3(blob:Blob){
  const buffer=await blob.arrayBuffer(),view=new DataView(buffer);
  if(view.getUint32(0,false)!==0x52494646||view.getUint32(8,false)!==0x57415645)throw new Error("File WAV non valido per la conversione MP3.");
@@ -72,10 +90,8 @@ async function wavToMp3(blob:Blob){
  let offset=12,dataOffset=-1,dataSize=0;
  while(offset+8<=buffer.byteLength){const id=view.getUint32(offset,false),size=view.getUint32(offset+4,true);if(id===0x64617461){dataOffset=offset+8;dataSize=size;break;}offset+=8+size+(size%2);}
  if(dataOffset<0||bits!==16||channels!==1)throw new Error("Formato audio non supportato per la conversione MP3.");
- const lame=await import("@breezystack/lamejs");
- const Mp3Encoder=lame.Mp3Encoder;
- if(!Mp3Encoder)throw new Error("Encoder MP3 non disponibile.");
- const encoder=new Mp3Encoder(1,sampleRate,128),pcm=new Int16Array(buffer,dataOffset,dataSize/2),parts:ArrayBuffer[]=[];
+ const lame=await loadLameEncoder();
+ const encoder=new lame.Mp3Encoder(1,sampleRate,128),pcm=new Int16Array(buffer,dataOffset,dataSize/2),parts:ArrayBuffer[]=[];
  for(let i=0;i<pcm.length;i+=1152){const encoded=encoder.encodeBuffer(pcm.subarray(i,Math.min(i+1152,pcm.length)));if(encoded.length)parts.push(new Uint8Array(encoded).buffer as ArrayBuffer);}
  const final=encoder.flush();if(final.length)parts.push(new Uint8Array(final).buffer as ArrayBuffer);
  return new Blob(parts,{type:"audio/mpeg"});
