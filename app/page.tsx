@@ -71,7 +71,7 @@ async function loadLameEncoder():Promise<{Mp3Encoder:any}>{
  const current=(window as any).lamejs;
  if(current?.Mp3Encoder)return current;
  if(!lameScriptPromise){
-  lameScriptPromise=new Promise((resolve,reject)=>{
+  lameScriptPromise=new Promise<{Mp3Encoder:any}>((resolve,reject)=>{
    const existing=document.querySelector<HTMLScriptElement>('script[data-notes-lamejs="true"]');
    const script=existing||document.createElement("script");
    const finish=()=>{const api=(window as any).lamejs;if(api?.Mp3Encoder)resolve(api);else reject(new Error("La libreria MP3 è stata caricata ma non espone Mp3Encoder."));};
