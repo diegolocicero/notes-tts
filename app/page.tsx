@@ -55,8 +55,8 @@ async function wavToMp3(blob:Blob){
  let offset=12,dataOffset=-1,dataSize=0;
  while(offset+8<=buffer.byteLength){const id=view.getUint32(offset,false),size=view.getUint32(offset+4,true);if(id===0x64617461){dataOffset=offset+8;dataSize=size;break;}offset+=8+size+(size%2);}
  if(dataOffset<0||bits!==16||channels!==1)throw new Error("Formato audio non supportato per la conversione MP3.");
- // @ts-ignore lamejs ships CommonJS browser-compatible exports without bundled TypeScript declarations.
- const imported=await import("lamejs"),lame=(imported as any).default??imported,Mp3Encoder=lame.Mp3Encoder??(imported as any).Mp3Encoder;
+ const imported=await import("@breezystack/lamejs");
+ const Mp3Encoder=imported.Mp3Encoder;
  if(!Mp3Encoder)throw new Error("Encoder MP3 non disponibile.");
  const encoder=new Mp3Encoder(1,sampleRate,128),pcm=new Int16Array(buffer,dataOffset,dataSize/2),parts:ArrayBuffer[]=[];
  for(let i=0;i<pcm.length;i+=1152){const encoded=encoder.encodeBuffer(pcm.subarray(i,Math.min(i+1152,pcm.length)));if(encoded.length)parts.push(new Uint8Array(encoded).buffer as ArrayBuffer);}
