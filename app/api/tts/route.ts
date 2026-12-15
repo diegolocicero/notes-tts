@@ -4,6 +4,7 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+const MODEL = "gemini-3.8-flash-lite-tts";
 const VOICES = ["Zephyr", "Puck", "Charon", "Kore", "Fenrir", "Leda", "Orus", "Aoede", "Callirrhoe", "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome", "Algenib", "Rasalgethi", "Laomedeia", "Achernar", "Alnilam", "Schedar", "Gacrux", "Pulcherrima", "Achird", "Zubenelgenubi", "Vindemiatrix", "Sadachbia", "Sadaltager", "Sulafat"];
 
 function getRetryAfter(detail: string, header: string | null) {
@@ -17,13 +18,19 @@ function getRetryAfter(detail: string, header: string | null) {
     const delay = parsed.retryAfter ?? parsed.retryDelay ?? retryInfo?.retryDelay;
     if (typeof delay === "number" && delay > 0) return Math.ceil(delay);
     if (typeof delay === "string") {
-      const match = delay.match(/(\\d+(?:\\.\\d+)?)s?/i);
+      const match = delay.match(/(\d+(?:\.\d+)?)s?/i);
       if (match) return Math.max(1, Math.ceil(Number(match[1])));
     }
   } catch {}
-  const match = detail.match(/retry(?:\\s+in)?[^0-9]{0,20}(\\d+(?:\\.\\d+)?)\\s*s/i)
-    ?? detail.match(/"retryDelay"\\s*:\\s*"(\\d+(?:\\.\\d+)?)s"/i);
+  const match = detail.match(/retry(?:\s+in)?[^0-9]{0,30}(\d+(?:\.\d+)?)\s*s/i)
+    ?? detail.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/i);
   return match ? Math.max(1, Math.ceil(Number(match[1]))) : 60;
+}
+
+function getQuotaWindow(detail: string): "daily" | "minute" | "unknown" {
+  if (/per.?day|per.?day|requests.?per.?day|requests_per_day|daily|rpd|GenerateRequestsPerDay/i.test(detail)) return "daily";
+  if (/per.?minute|requests.?per.?minute|requests_per_minute|rpm|GenerateRequestsPerMinute/i.test(detail)) return "minute";
+  return "unknown";
 }
 
 function getPaceStyle(speed: number) {
@@ -48,7 +55,7 @@ export async function POST(request: NextRequest) {
   if (!VOICES.includes(voice)) return NextResponse.json({ error: "INVALID_VOICE", message: "La voce selezionata non è supportata." }, { status: 400 });
 
   const payload = {
-    model: "gemini-3.8-flash-tts",
+    model: MODEL,
     input: [{ type: "user_input", content: [{
       type: "text",
       text,
@@ -58,7 +65,7 @@ export async function POST(request: NextRequest) {
     generation_config: { speech_config: [{ voice }] }
   };
 
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
         method: "POST",
@@ -79,29 +86,35 @@ export async function POST(request: NextRequest) {
         return new NextResponse(buffer, { headers: {
           "Content-Type": "audio/wav",
           "Cache-Control": "private, no-store",
-          "Content-Length": String(buffer.byteLength)
+          "Content-Length": String(buffer.byteLength),
+          "X-TTS-Model": MODEL
         } });
       }
 
       const detail = await response.text();
       if (response.status === 429) {
         const retryAfter = getRetryAfter(detail, response.headers.get("retry-after"));
+        const quotaWindow = getQuotaWindow(detail);
         return NextResponse.json({
           error: "TTS_RATE_LIMIT",
-          message: "Gemini ha raggiunto il limite temporaneo di richieste.",
+          message: quotaWindow === "daily"
+            ? "La quota giornaliera di Gemini Flash Lite TTS è esaurita."
+            : "Gemini Flash Lite TTS ha raggiunto il limite temporaneo di richieste.",
+          model: MODEL,
+          quotaWindow,
           retryAfter,
-          detail: detail.slice(0, 400)
+          detail: detail.slice(0, 700)
         }, { status: 429, headers: { "Retry-After": String(retryAfter), "Cache-Control": "no-store" } });
       }
-      if (response.status >= 500 && attempt < 3) {
-        await wait(Math.min(8000, 700 * 2 ** attempt));
+      if (response.status >= 500 && attempt < 2) {
+        await wait(Math.min(5000, 700 * 2 ** attempt));
         continue;
       }
       const code = response.status === 401 || response.status === 403 ? "TTS_AUTH_FAILED"
         : response.status === 400 ? "TTS_INVALID_REQUEST" : "TTS_PROVIDER_ERROR";
       return NextResponse.json({ error: code, message: detail.slice(0, 500) }, { status: response.status >= 400 && response.status < 600 ? response.status : 502 });
     } catch (error) {
-      if (attempt === 3) return NextResponse.json({ error: "TTS_NETWORK_ERROR", message: error instanceof Error ? error.message : "Errore di rete" }, { status: 502 });
+      if (attempt === 2) return NextResponse.json({ error: "TTS_NETWORK_ERROR", message: error instanceof Error ? error.message : "Errore di rete" }, { status: 502 });
       await wait(700 * 2 ** attempt);
     }
   }
