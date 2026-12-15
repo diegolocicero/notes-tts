@@ -6,6 +6,26 @@ export const maxDuration = 60;
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const VOICES = ["Zephyr", "Puck", "Charon", "Kore", "Fenrir", "Leda", "Orus", "Aoede", "Callirrhoe", "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba", "Despina", "Erinome", "Algenib", "Rasalgethi", "Laomedeia", "Achernar", "Alnilam", "Schedar", "Gacrux", "Pulcherrima", "Achird", "Zubenelgenubi", "Vindemiatrix", "Sadachbia", "Sadaltager", "Sulafat"];
 
+function getRetryAfter(detail: string, header: string | null) {
+  if (header) {
+    const seconds = Number(header);
+    if (Number.isFinite(seconds) && seconds > 0) return Math.ceil(seconds);
+  }
+  try {
+    const parsed = JSON.parse(detail);
+    const retryInfo = parsed.error?.details?.find((item: { "@type"?: string }) => item["@type"]?.endsWith("RetryInfo"));
+    const delay = parsed.retryAfter ?? parsed.retryDelay ?? retryInfo?.retryDelay;
+    if (typeof delay === "number" && delay > 0) return Math.ceil(delay);
+    if (typeof delay === "string") {
+      const match = delay.match(/(\\d+(?:\\.\\d+)?)s?/i);
+      if (match) return Math.max(1, Math.ceil(Number(match[1])));
+    }
+  } catch {}
+  const match = detail.match(/retry(?:\\s+in)?[^0-9]{0,20}(\\d+(?:\\.\\d+)?)\\s*s/i)
+    ?? detail.match(/"retryDelay"\\s*:\\s*"(\\d+(?:\\.\\d+)?)s"/i);
+  return match ? Math.max(1, Math.ceil(Number(match[1]))) : 60;
+}
+
 function getPaceStyle(speed: number) {
   if (speed < 0.9) return `Read this as a natural Italian audiobook narration, clearly and calmly, at a slow pace (${speed.toFixed(1)}x).`;
   if (speed > 1.1) return `Read this as a natural Italian audiobook narration, clearly and fluidly, at a brisk pace (${speed.toFixed(1)}x).`;
@@ -64,12 +84,20 @@ export async function POST(request: NextRequest) {
       }
 
       const detail = await response.text();
-      if ((response.status === 429 || response.status >= 500) && attempt < 3) {
+      if (response.status === 429) {
+        const retryAfter = getRetryAfter(detail, response.headers.get("retry-after"));
+        return NextResponse.json({
+          error: "TTS_RATE_LIMIT",
+          message: "Gemini ha raggiunto il limite temporaneo di richieste.",
+          retryAfter,
+          detail: detail.slice(0, 400)
+        }, { status: 429, headers: { "Retry-After": String(retryAfter), "Cache-Control": "no-store" } });
+      }
+      if (response.status >= 500 && attempt < 3) {
         await wait(Math.min(8000, 700 * 2 ** attempt));
         continue;
       }
-      const code = response.status === 429 ? "TTS_RATE_LIMIT"
-        : response.status === 401 || response.status === 403 ? "TTS_AUTH_FAILED"
+      const code = response.status === 401 || response.status === 403 ? "TTS_AUTH_FAILED"
         : response.status === 400 ? "TTS_INVALID_REQUEST" : "TTS_PROVIDER_ERROR";
       return NextResponse.json({ error: code, message: detail.slice(0, 500) }, { status: response.status >= 400 && response.status < 600 ? response.status : 502 });
     } catch (error) {
