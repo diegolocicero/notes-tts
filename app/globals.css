@@ -25,3 +25,10 @@
 .library-error{font-size:11px;color:#ffb1a3;margin:12px 0 0}
 .library-warning{font:9px 'DM Mono';color:#839080;line-height:1.6;margin:18px 0 0}
 @media(max-width:640px){.library-section{padding:22px 18px}.library-head h2{font-size:18px}.library-item{gap:9px}.library-info span{font-size:9px}}
+
+.model-download{margin:0 0 18px;padding:14px 15px;border:1px solid #465846;border-radius:10px;background:#172018}
+.model-download-head,.model-download-meta{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.model-download-head{font-size:11px;color:#dce7d7;margin-bottom:10px}
+.model-download-head strong{font:11px 'DM Mono';color:var(--green)}
+.model-download-meta{font:9px 'DM Mono';color:#91a08e;margin-top:9px;flex-wrap:wrap}
+@media(max-width:640px){.model-download-meta{font-size:8px;gap:5px;flex-direction:column;align-items:flex-start}}
