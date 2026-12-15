@@ -15,10 +15,12 @@ async function getLocalTts(speed:number,onStatus:(message:string)=>void){
  onStatus("Preparazione del motore vocale locale…");
  const {FilesetResolver,TextToSpeech}=await import("@mediapipe/tasks-audio");
  const audio=await FilesetResolver.forAudioTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-audio@1.4.0/wasm");
- const hasGpu=typeof navigator!=="undefined"&&"gpu" in navigator;
+ const gpuApi=typeof navigator!=="undefined"?(navigator as any).gpu:null;
+ let hasGpu=false;
+ if(gpuApi?.requestAdapter){try{hasGpu=Boolean(await gpuApi.requestAdapter());}catch{hasGpu=false;}}
  const model=hasGpu?"kokoro_int8_gpu_fp16.litertlm":"kokoro_int8_fp16.litertlm";
  const modelUrl="https://huggingface.co/litert-community/Kokoro-82M/resolve/main/"+model;
- onStatus("Caricamento Kokoro-82M · primo download circa 295 MB…");
+ onStatus(hasGpu?"GPU WebGPU rilevata · caricamento Kokoro-82M…":"GPU WebGPU non disponibile · generazione su CPU, più lenta…");
  try{
   activeTts=await TextToSpeech.createFromOptions(audio,{baseOptions:{modelAssetPath:modelUrl,delegate:hasGpu?"GPU":"CPU"},defaultVoiceId:"if_sara",defaultLocale:"it",speakingRate:speed});
  }catch(error){
