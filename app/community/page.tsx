@@ -31,11 +31,19 @@ export default function CommunityPage(){
  useEffect(()=>{void refresh();},[]);
  useEffect(()=>{if(audioRef.current)audioRef.current.playbackRate=speed;},[speed,active]);
  async function play(book:Book){
-  const audio=audioRef.current;if(!audio)return;
-  if(active?.id===book.id&& !audio.paused){audio.pause();return;}
-  setActive(book);setCurrent(0);setDuration(book.duration_seconds||0);
-  audio.src=book.audio_url;audio.playbackRate=speed;
-  try{await audio.play();setPlaying(true);}catch{setError("Impossibile avviare la riproduzione.");}
+  const audio=audioRef.current;
+  if(!audio){setError("Il lettore audio non è disponibile. Ricarica la pagina e riprova.");return;}
+  setError("");
+  if(active?.id===book.id){
+   if(audio.paused){try{await audio.play();}catch{setError("Riproduzione non riuscita. Verifica la connessione e riprova.");}}
+   else audio.pause();
+   return;
+  }
+  audio.pause();
+  setActive(book);setCurrent(0);setDuration(book.duration_seconds||0);setPlaying(false);
+  audio.src=book.audio_url;audio.playbackRate=speed;audio.load();
+  try{await audio.play();}
+  catch(error){setPlaying(false);setError("Impossibile riprodurre questo audiolibro. Il file potrebbe non essere disponibile o la connessione allo storage potrebbe essere interrotta.");}
  }
  async function rename(book:Book){
   const next=window.prompt("Nuovo titolo dell'audiolibro:",book.title)?.trim();
@@ -85,7 +93,8 @@ export default function CommunityPage(){
    </div></article>)}</div>}
   {error&&<p className="library-error">{error}</p>}
   {deleteBook&&<div className="delete-modal-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget){setDeleteBook(null);setConfirmText("");}}}><section className="delete-modal" role="dialog" aria-modal="true" aria-labelledby="delete-title"><span className="delete-modal-icon">!</span><h2 id="delete-title">Eliminare questo audiolibro?</h2><p>Stai per eliminare definitivamente <strong>{deleteBook.title}</strong> dalla community. L’operazione non può essere annullata.</p><label htmlFor="delete-confirm">Per confermare, digita <strong>conferma</strong></label><input id="delete-confirm" autoFocus value={confirmText} onChange={e=>setConfirmText(e.target.value)} placeholder="Scrivi conferma" autoComplete="off"/><div className="delete-modal-actions"><button className="community-action" onClick={()=>{setDeleteBook(null);setConfirmText("");}}>Annulla</button><button className="delete-confirm-button" disabled={confirmText.trim().toLocaleLowerCase("it")!=="conferma"||busyId===deleteBook.id} onClick={()=>void removeBook(deleteBook)}>{busyId===deleteBook.id?"Eliminazione…":"Elimina definitivamente"}</button></div></section></div>}
-  {active&&<section className="community-player"><div className="community-player-cover">{active.cover_url?<img src={active.cover_url} alt=""/>:<span>n.</span>}</div><div className="community-player-main"><span className="step">IN RIPRODUZIONE</span><b>{active.title}</b><div className="player-progress"><div className="player-time"><span>{time(current)}</span><span>{time(duration)}</span></div><input aria-label="Posizione di riproduzione" type="range" min="0" max={duration||0} step=".1" value={Math.min(current,duration||0)} onChange={e=>{const v=Number(e.target.value);if(audioRef.current)audioRef.current.currentTime=v;setCurrent(v);}} disabled={!duration}/></div></div><div className="community-player-controls"><label>VELOCITÀ<select value={speed} onChange={e=>setSpeed(Number(e.target.value))}>{[0.75,0.9,1,1.1,1.25,1.5,1.75,2].map(v=><option key={v} value={v}>{String(v)}×</option>)}</select></label><button className="play-button" onClick={()=>{const a=audioRef.current;if(!a)return;if(a.paused)a.play().then(()=>setPlaying(true)).catch(()=>setError("Impossibile riprendere la riproduzione."));else a.pause();}}>{playing?"Ⅱ Pausa":"▶ Riprendi"}</button></div><audio ref={audioRef} onTimeUpdate={e=>setCurrent(e.currentTarget.currentTime)} onLoadedMetadata={e=>setDuration(e.currentTarget.duration||0)} onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)} onEnded={()=>setPlaying(false)}/></section>}
+  {active&&<section className="community-player"><div className="community-player-cover">{active.cover_url?<img src={active.cover_url} alt=""/>:<span>n.</span>}</div><div className="community-player-main"><span className="step">IN RIPRODUZIONE</span><b>{active.title}</b><div className="player-progress"><div className="player-time"><span>{time(current)}</span><span>{time(duration)}</span></div><input aria-label="Posizione di riproduzione" type="range" min="0" max={duration||0} step=".1" value={Math.min(current,duration||0)} onChange={e=>{const v=Number(e.target.value);if(audioRef.current)audioRef.current.currentTime=v;setCurrent(v);}} disabled={!duration}/></div></div><div className="community-player-controls"><label>VELOCITÀ<select value={speed} onChange={e=>setSpeed(Number(e.target.value))}>{[0.75,0.9,1,1.1,1.25,1.5,1.75,2].map(v=><option key={v} value={v}>{String(v)}×</option>)}</select></label><button className="play-button" onClick={()=>{const a=audioRef.current;if(!a)return;if(a.paused)a.play().catch(()=>setError("Impossibile riprendere la riproduzione."));else a.pause();}}>{playing?"Ⅱ Pausa":"▶ Riprendi"}</button></div></section>}
+  <audio ref={audioRef} preload="none" onTimeUpdate={e=>setCurrent(e.currentTarget.currentTime)} onLoadedMetadata={e=>setDuration(e.currentTarget.duration||0)} onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)} onEnded={()=>setPlaying(false)} onError={()=>{if(active)setError("Errore nel caricamento del file audio. Riprova tra qualche istante.");}}/>
   <footer><span>NOTES TTS <span className="footer-dot">•</span> FATTO PER ASCOLTARE</span><span>PDF → AUDIO · PRIVACY FIRST</span></footer>
  </main>;
 }
