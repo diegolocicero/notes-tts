@@ -115,7 +115,7 @@ function normalizeSpeechText(value:string){
   .replace(/≥/g," maggiore o uguale a ").replace(/≤/g," minore o uguale a ")
   .replace(/≠/g," diverso da ").replace(/≈/g," circa ")
   .replace(/±/g," più o meno ").replace(/×/g," per ").replace(/÷/g," diviso ")
-  .replace(/\s+/g," ").trim();
+  .replace(/[ \t]+/g," ").replace(/ *\n */g,"\n\n").replace(/\n{3,}/g,"\n\n").trim();
 }
 async function synthesizeWithPauses(tts:any,text:string,voice:Voice){
  const spoken=normalizeSpeechText(text);
