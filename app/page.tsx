@@ -7,7 +7,7 @@ type Stage = "idle" | "parsing" | "synthesizing" | "packaging" | "done" | "error
 type Voice = "if_sara"|"im_nicola";
 type SharedAudiobook = { id:string; title:string; voice:Voice; duration_seconds:number; storage_path:string; created_at:string; cover_url?:string|null; cover_path?:string|null; audio_url:string };
 const MAX_BYTES=25*1024*1024, MAX_PAGES=500, CHUNK_SIZE=3600;
-const ENGINE_VERSION="kokoro-mediapipe-v1";
+const ENGINE_VERSION="kokoro-mediapipe-v2-prosody";
 const AUDIO_DB="notes-tts-audio";
 let activeTts:any=null;
 let activeTtsSpeed:number|null=null;
@@ -98,6 +98,67 @@ async function wavToMp3(blob:Blob){
 }
 async function combineWav(parts:Blob[]){const buffers=await Promise.all(parts.map(p=>p.arrayBuffer()));const pcm:ArrayBuffer[]=[];let total=0;for(const buffer of buffers){const view=new DataView(buffer);if(view.getUint32(0,false)!==0x52494646||view.getUint32(8,false)!==0x57415645)throw new Error("Formato WAV non valido.");let offset=12;let data:Uint8Array|undefined;while(offset+8<=buffer.byteLength){const id=view.getUint32(offset,false),size=view.getUint32(offset+4,true);if(id===0x64617461){data=new Uint8Array(buffer,offset+8,size);break;}offset+=8+size+(size%2);}if(!data)throw new Error("Traccia audio WAV incompleta.");pcm.push(data.slice().buffer as ArrayBuffer);total+=data.byteLength;}const header=new ArrayBuffer(44);const h=new DataView(header);const write=(o:number,s:string)=>{for(let i=0;i<s.length;i++)h.setUint8(o+i,s.charCodeAt(i));};write(0,"RIFF");h.setUint32(4,36+total,true);write(8,"WAVE");write(12,"fmt ");h.setUint32(16,16,true);h.setUint16(20,1,true);h.setUint16(22,1,true);h.setUint32(24,24000,true);h.setUint32(28,48000,true);h.setUint16(32,2,true);h.setUint16(34,16,true);write(36,"data");h.setUint32(40,total,true);return new Blob([header,...pcm],{type:"audio/wav"});}
 function splitChunks(text:string){const paragraphs=text.split(/\n\s*\n/).map(x=>x.trim()).filter(Boolean);const chunks:string[]=[];let current="";for(const p of paragraphs){if(p.length>CHUNK_SIZE){if(current){chunks.push(current);current="";}let rest=p;while(rest.length>CHUNK_SIZE){let cut=Math.max(rest.lastIndexOf(". ",CHUNK_SIZE),rest.lastIndexOf("? ",CHUNK_SIZE),rest.lastIndexOf("! ",CHUNK_SIZE),rest.lastIndexOf(" ",CHUNK_SIZE));if(cut<CHUNK_SIZE*.55)cut=CHUNK_SIZE;chunks.push(rest.slice(0,cut+1).trim());rest=rest.slice(cut+1).trim();}if(rest)current=rest;continue;}if((current+"\n\n"+p).length>CHUNK_SIZE){if(current)chunks.push(current);current=p;}else current=current?current+"\n\n"+p:p;}if(current)chunks.push(current);return chunks;}
+function normalizeSpeechText(value:string){
+ return value.normalize("NFC")
+  .replace(/\b(p\.es\.|ad\s+es\.)/gi,"per esempio")
+  .replace(/\b(ecc|etc)\./gi,"e così via")
+  .replace(/\bcfr\./gi,"confronta").replace(/\bvs\./gi,"contro")
+  .replace(/\b(fig|figg)\./gi,"figura").replace(/\beq\./gi,"equazione")
+  .replace(/\b(cap|capp)\./gi,"capitolo").replace(/\bart\./gi,"articolo")
+  .replace(/\b(pag|pagg)\./gi,"pagina").replace(/\bvol\./gi,"volume")
+  .replace(/\bdott\./gi,"dottor").replace(/\bprof\./gi,"professor")
+  .replace(/\bing\./gi,"ingegnere").replace(/\bn\.(?=\s*\d)/gi,"numero")
+  .replace(/\bPDF\b/gi,"pi di effe").replace(/\bGPU\b/gi,"gi pi u")
+  .replace(/\bCPU\b/gi,"ci pi u").replace(/\bTTS\b/gi,"ti ti esse")
+  .replace(/([0-9])²/g,"$1 al quadrato").replace(/([0-9])³/g,"$1 al cubo")
+  .replace(/₀/g," zero").replace(/₁/g," uno").replace(/₂/g," due").replace(/₃/g," tre")
+  .replace(/≥/g," maggiore o uguale a ").replace(/≤/g," minore o uguale a ")
+  .replace(/≠/g," diverso da ").replace(/≈/g," circa ")
+  .replace(/±/g," più o meno ").replace(/×/g," per ").replace(/÷/g," diviso ")
+  .replace(/\s+/g," ").trim();
+}
+function splitSpeechSegments(text:string){
+ const paragraphs=text.split(/\n\s*\n/).map(value=>value.trim()).filter(Boolean);
+ const segments:{text:string;pauseAfter:number}[]=[];
+ for(const paragraph of paragraphs){
+  const protectedText=paragraph
+   .replace(/\b(p\.es|ad\s+es|ecc|etc|cfr|vs|figg?|eq|capp?|cap|art|pagg?|pag|vol|dott|prof|ing|n)\./gi,match=>match.replace(/\./g,"\uE000"))
+   .replace(/(\d)\.(\d)/g,"$1\uE001$2");
+  const sentences=protectedText.split(/(?<=[.!?…])\s+/u).map(value=>value.replace(/\uE000/g,".").replace(/\uE001/g,".").trim()).filter(Boolean);
+  for(const sentence of sentences){
+   const ending=sentence.match(/[.!?…,:;]+["'”’»)]*$/)?.[0]||"";
+   const pauseAfter=/[?!…]/.test(ending)?680:/\./.test(ending)?520:/[;:]/.test(ending)?360:/,/.test(ending)?190:130;
+   segments.push({text:sentence,pauseAfter});
+  }
+  if(segments.length)segments[segments.length-1].pauseAfter+=380;
+ }
+ return segments;
+}
+async function synthesizeWithPauses(tts:any,text:string,voice:Voice){
+ const segments=splitSpeechSegments(text);
+ if(!segments.length)throw new Error("Il testo del blocco è vuoto dopo la preparazione per la lettura.");
+ const rendered:{samples:Float32Array;pause:number}[]=[];
+ let total=0,rate=0;
+ for(const segment of segments){
+  const spoken=normalizeSpeechText(segment.text);
+  if(!spoken)continue;
+  const result=await tts.synthesize(spoken,{voiceId:voice});
+  const samples=result.samples as Float32Array;
+  const sampleRate=result.sampleRateHz as number;
+  if(!samples?.length||!sampleRate)continue;
+  if(rate&&rate!==sampleRate)throw new Error("Il motore vocale ha restituito frequenze audio non uniformi.");
+  rate=sampleRate;
+  const pause=Math.round(sampleRate*segment.pauseAfter/1000);
+  rendered.push({samples,pause});
+  total+=samples.length+pause;
+ }
+ if(!rendered.length)throw new Error("Il motore vocale non ha prodotto audio per questo blocco.");
+ const combined=new Float32Array(total);
+ let offset=0;
+ for(const part of rendered){combined.set(part.samples,offset);offset+=part.samples.length+part.pause;}
+ return {samples:combined,sampleRateHz:rate};
+}
+
 function groupChapters(pages:{page:number;lines:{text:string;fontSize:number;bold:boolean}[];medianFont:number}[], outlineTitles:string[]=[]){
  const chapters:Chapter[]=[];let active:Chapter={title:"Introduzione",text:"",page:1};
  const normalize=(v:string)=>v.normalize("NFC").replace(/&amp;/gi,"&").replace(/&nbsp;/gi," ").replace(/&#x([0-9a-f]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16))).replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n))).replace(/\s+/g," ").trim();
@@ -206,7 +267,7 @@ async function start(){
    if(cancelRef.current){tts.cancel();return;}
    if(saved.has(index))continue;
    const task=tasks[index];
-   const result=await tts.synthesize(task.text,{voiceId:voice});
+   const result=await synthesizeWithPauses(tts,task.text,voice);
    if(cancelRef.current){tts.cancel();return;}
    const blob=floatSamplesToWav(result.samples,result.sampleRateHz);
    await saveAudioChunk(activeJobId,index,blob);
