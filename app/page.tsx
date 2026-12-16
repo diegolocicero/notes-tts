@@ -7,7 +7,7 @@ type Stage = "idle" | "parsing" | "synthesizing" | "packaging" | "done" | "error
 type Voice = "if_sara"|"im_nicola";
 type SharedAudiobook = { id:string; title:string; voice:Voice; duration_seconds:number; storage_path:string; created_at:string; cover_url?:string|null; cover_path?:string|null; audio_url:string };
 const MAX_BYTES=25*1024*1024, MAX_PAGES=500, CHUNK_SIZE=3600;
-const ENGINE_VERSION="kokoro-mediapipe-v2-prosody";
+const ENGINE_VERSION="kokoro-mediapipe-v3-natural-flow";
 const AUDIO_DB="notes-tts-audio";
 let activeTts:any=null;
 let activeTtsSpeed:number|null=null;
@@ -117,46 +117,14 @@ function normalizeSpeechText(value:string){
   .replace(/±/g," più o meno ").replace(/×/g," per ").replace(/÷/g," diviso ")
   .replace(/\s+/g," ").trim();
 }
-function splitSpeechSegments(text:string){
- const paragraphs=text.split(/\n\s*\n/).map(value=>value.trim()).filter(Boolean);
- const segments:{text:string;pauseAfter:number}[]=[];
- for(const paragraph of paragraphs){
-  const protectedText=paragraph
-   .replace(/\b(p\.es|ad\s+es|ecc|etc|cfr|vs|figg?|eq|capp?|cap|art|pagg?|pag|vol|dott|prof|ing|n)\./gi,match=>match.replace(/\./g,"\uE000"))
-   .replace(/(\d)\.(\d)/g,"$1\uE001$2");
-  const sentences=protectedText.split(/(?<=[.!?…])\s+/u).map(value=>value.replace(/\uE000/g,".").replace(/\uE001/g,".").trim()).filter(Boolean);
-  for(const sentence of sentences){
-   const ending=sentence.match(/[.!?…,:;]+["'”’»)]*$/)?.[0]||"";
-   const pauseAfter=/[?!…]/.test(ending)?680:/\./.test(ending)?520:/[;:]/.test(ending)?360:/,/.test(ending)?190:130;
-   segments.push({text:sentence,pauseAfter});
-  }
-  if(segments.length)segments[segments.length-1].pauseAfter+=380;
- }
- return segments;
-}
 async function synthesizeWithPauses(tts:any,text:string,voice:Voice){
- const segments=splitSpeechSegments(text);
- if(!segments.length)throw new Error("Il testo del blocco è vuoto dopo la preparazione per la lettura.");
- const rendered:{samples:Float32Array;pause:number}[]=[];
- let total=0,rate=0;
- for(const segment of segments){
-  const spoken=normalizeSpeechText(segment.text);
-  if(!spoken)continue;
-  const result=await tts.synthesize(spoken,{voiceId:voice});
-  const samples=result.samples as Float32Array;
-  const sampleRate=result.sampleRateHz as number;
-  if(!samples?.length||!sampleRate)continue;
-  if(rate&&rate!==sampleRate)throw new Error("Il motore vocale ha restituito frequenze audio non uniformi.");
-  rate=sampleRate;
-  const pause=Math.round(sampleRate*segment.pauseAfter/1000);
-  rendered.push({samples,pause});
-  total+=samples.length+pause;
- }
- if(!rendered.length)throw new Error("Il motore vocale non ha prodotto audio per questo blocco.");
- const combined=new Float32Array(total);
- let offset=0;
- for(const part of rendered){combined.set(part.samples,offset);offset+=part.samples.length+part.pause;}
- return {samples:combined,sampleRateHz:rate};
+ const spoken=normalizeSpeechText(text);
+ if(!spoken)throw new Error("Il testo del blocco è vuoto dopo la preparazione per la lettura.");
+ const result=await tts.synthesize(spoken,{voiceId:voice});
+ const samples=result.samples as Float32Array;
+ const sampleRate=result.sampleRateHz as number;
+ if(!samples?.length||!sampleRate)throw new Error("Il motore vocale non ha prodotto audio per questo blocco.");
+ return {samples,sampleRateHz:sampleRate};
 }
 
 function groupChapters(pages:{page:number;lines:{text:string;fontSize:number;bold:boolean}[];medianFont:number}[], outlineTitles:string[]=[]){
