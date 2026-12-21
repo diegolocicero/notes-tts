@@ -1,7 +1,7 @@
 "use client";
 
 import { ChangeEvent, useEffect, useRef, useState } from "react";
-import { upload } from "@vercel/blob/client";
+import { upload as uploadBlob } from "@vercel/blob/client";
 import { supabase } from "../../lib/supabase";
 
 type Video = { id:string; title:string; description:string; storage_path:string; cover_url:string|null; cover_path:string|null; created_at:string };
@@ -44,7 +44,7 @@ export default function VideosPage(){
      const {data:source,error:downloadError}=await supabase.storage.from(BUCKET).download(video.storage_path);
      if(downloadError||!source)throw new Error(downloadError?.message||"File originale non disponibile.");
      if(source.size>MAX)throw new Error("Il video supera 100 MB e non può essere migrato automaticamente.");
-     const blob=await upload("videos/"+crypto.randomUUID()+".mp4",source,{
+     const blob=await uploadBlob("videos/"+crypto.randomUUID()+".mp4",source,{
       access:"public",handleUploadUrl:"/api/videos/upload",multipart:true,
       onUploadProgress:({loaded,total,percentage})=>{setLoaded(loaded);setProgress(Math.round(percentage));}
      });
@@ -72,7 +72,7 @@ export default function VideosPage(){
   if(title.trim().length>200||description.length>2000){setError("Titolo massimo 200 caratteri; descrizione massima 2.000.");return;}
   setBusy(true);setError("");setProgress(0);setLoaded(0);
   try{
-   const blob=await upload("videos/"+crypto.randomUUID()+".mp4",file,{
+   const blob=await uploadBlob("videos/"+crypto.randomUUID()+".mp4",file,{
     access:"public",handleUploadUrl:"/api/videos/upload",multipart:true,
     onUploadProgress:({loaded,total,percentage})=>{setLoaded(loaded);setProgress(Math.round(percentage));}
    });
