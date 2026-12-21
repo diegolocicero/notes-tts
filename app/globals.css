@@ -63,3 +63,18 @@
 .video-card-body{padding:16px}.video-card-body h3{font-size:16px;margin:0 0 8px;overflow-wrap:anywhere}.video-card-body p{font-size:11px;line-height:1.6;color:#aab4a8;margin:0 0 10px;white-space:pre-wrap}.video-date{font:9px 'DM Mono';color:#899588}.video-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:7px;margin-top:14px}.video-actions button,.video-actions label{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:0 10px;border:1px solid #704a2d;border-radius:7px;background:#222b23;color:#dce7d7;font:10px 'DM Sans';cursor:pointer}.video-actions .video-remove{color:#ffb1a3;border-color:#64403a}
 .video-modal{position:fixed;top:50%;left:50%;right:auto;bottom:auto;transform:translate(-50%,-50%);width:fit-content;max-width:94vw;max-height:94vh;z-index:40;background:#17130f;border:1px solid #704a2d;border-radius:15px;padding:20px;display:flex;flex-direction:column;box-shadow:0 25px 90px #000d}.video-modal-head{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:12px}.video-modal-head h2{font-size:18px;margin:6px 0 0}.video-modal-head>button{width:38px;height:38px;flex:0 0 38px;border:1px solid #704a2d;border-radius:8px;background:#222b23;color:#fff;font-size:23px;cursor:pointer}.video-modal video{display:block;width:auto;height:auto;max-width:calc(94vw - 42px);max-height:calc(94vh - 170px);min-height:0;object-fit:contain;align-self:center;background:#050505}.video-modal-foot{display:flex;justify-content:space-between;align-items:center;gap:14px;padding-top:12px;color:#aab4a8;font-size:11px}.video-modal-foot label{font:9px 'DM Mono';white-space:nowrap}.video-modal-foot select{margin-left:7px;background:#101510;border:1px solid #704a2d;color:#fff;padding:6px;border-radius:6px}
 @media(max-width:640px){.community-nav{flex-wrap:wrap}.community-nav a{padding:8px;font-size:9px}.video-grid{grid-template-columns:1fr}.video-thumb{height:205px}.video-upload-panel{padding:19px}.video-modal{width:fit-content;max-width:96vw;max-height:98vh;padding:12px;inset:auto;top:50%;left:50%;right:auto;bottom:auto;transform:translate(-50%,-50%)}.video-modal video{max-width:calc(96vw - 26px);max-height:calc(98vh - 170px)}.video-modal-foot{align-items:flex-start;flex-direction:column}.video-modal-head h2{font-size:15px}}
+
+
+/* Video cards inherit the audiobook card visual language. */
+.video-card{transition:border-color .2s}
+.video-cover{height:210px;width:100%;display:block;padding:0;border:0;text-align:initial;cursor:pointer}
+.video-cover>img{width:100%;height:100%;object-fit:cover;display:block}
+.video-cover .cover-placeholder{width:100%}
+.video-cover-play{position:absolute;right:12px;bottom:12px;padding:8px 12px;border-radius:8px;background:var(--green);color:#211811;font:600 11px 'DM Sans';box-shadow:0 4px 16px #0005}
+.video-card-body{padding:17px}
+.video-card-body h3{margin:10px 0 5px}
+.video-card-body p{font-size:10px;line-height:1.6;color:#aab4a8;margin:0 0 16px;white-space:pre-wrap}
+.video-card-body .community-card-meta{font-size:9px}
+.video-card-body .community-actions .library-play{flex:0 1 112px}
+.video-card-body .community-actions .upload-cover{min-width:132px}
+@media(max-width:640px){.video-cover{height:230px}.video-card-body{padding:15px}}
