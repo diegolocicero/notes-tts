@@ -50,16 +50,30 @@ export default function VideosPage(){
   setBusy(true);setError("");setProgress(0);setLoaded(0);
   const path=crypto.randomUUID()+".mp4";
   try{
-   await new Promise<void>((resolve,reject)=>{
-    const xhr=new XMLHttpRequest();
-    xhr.open("POST",url+"/storage/v1/object/"+BUCKET+"/"+path);
-    xhr.setRequestHeader("apikey",key);xhr.setRequestHeader("Authorization","Bearer "+key);
-    xhr.setRequestHeader("Content-Type","video/mp4");xhr.setRequestHeader("x-upsert","false");
-    xhr.upload.onprogress=e=>{if(e.lengthComputable){setLoaded(e.loaded);setProgress(Math.round(e.loaded/e.total*100));}};
-    xhr.onload=()=>xhr.status>=200&&xhr.status<300?resolve():reject(new Error("Upload non riuscito (HTTP "+xhr.status+")."));
-    xhr.onerror=()=>reject(new Error("Errore di rete durante il caricamento."));
-    xhr.onabort=()=>reject(new Error("Caricamento annullato."));
-    xhr.send(file);
+   await new Promise<void>(async(resolve,reject)=>{
+    try{
+     if(!(window as any).tus){
+      await new Promise<void>((ok,fail)=>{
+       const script=document.createElement("script");script.src="https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tus.min.js";script.async=true;
+       script.onload=()=>ok();script.onerror=()=>fail(new Error("Impossibile caricare il motore di upload riprendibile."));document.head.appendChild(script);
+      });
+     }
+     const Tus=(window as any).tus;
+     if(!Tus?.Upload)throw new Error("Motore di upload non disponibile.");
+     const upload=new Tus.Upload(file,{
+      endpoint:url+"/storage/v1/upload/resumable",
+      retryDelays:[0,1000,3000,5000,10000,20000],
+      chunkSize:6*1024*1024,
+      uploadDataDuringCreation:true,
+      removeFingerprintOnSuccess:true,
+      metadata:{bucketName:BUCKET,objectName:path,contentType:"video/mp4",cacheControl:"3600"},
+      headers:{apikey:key,Authorization:"Bearer "+key},
+      onError:(err:Error)=>reject(new Error("Upload non riuscito: "+err.message)),
+      onProgress:(sent:number,total:number)=>{setLoaded(sent);setProgress(Math.round(sent/total*100));},
+      onSuccess:()=>resolve()
+     });
+     upload.start();
+    }catch(err){reject(err);}
    });
    const {error:insertError}=await supabase.from("shared_videos").insert({title:title.trim(),description:description.trim(),storage_path:path});
    if(insertError){await supabase.storage.from(BUCKET).remove([path]);throw insertError;}
