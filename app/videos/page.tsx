@@ -22,6 +22,9 @@ export default function VideosPage(){
  const [description,setDescription]=useState("");
  const [file,setFile]=useState<File|null>(null);
  const [active,setActive]=useState<Video|null>(null);
+ const [deleteVideo,setDeleteVideo]=useState<Video|null>(null);
+ const [confirmText,setConfirmText]=useState("");
+ const [deletingId,setDeletingId]=useState("");
  const [speed,setSpeed]=useState(1);
  const videoRef=useRef<HTMLVideoElement>(null);
 
@@ -104,19 +107,24 @@ export default function VideosPage(){
   if(active?.id===video.id)setActive({...video,cover_url:publicUrl,cover_path:path});
  }
  async function remove(video:Video){
-  if(!supabase||!window.confirm('Eliminare definitivamente "'+video.title+'"?'))return;
-  if(/^https?:\/\//i.test(video.storage_path)){
-   const response=await fetch("/api/videos/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:video.storage_path})});
-   if(!response.ok){const result=await response.json().catch(()=>({}));setError("Eliminazione file non riuscita: "+(result.error||response.statusText));return;}
-  }else{
-   const {error:storageError}=await supabase.storage.from(BUCKET).remove([video.storage_path]);
-   if(storageError){setError("Eliminazione file non riuscita: "+storageError.message);return;}
-  }
-  if(video.cover_path)await supabase.storage.from(COVERS).remove([video.cover_path]);
-  const {error:db}=await supabase.from("shared_videos").delete().eq("id",video.id);
-  if(db){setError("File rimosso ma catalogo non aggiornato: "+db.message);return;}
-  setVideos(v=>v.filter(x=>x.id!==video.id));
-  if(active?.id===video.id){videoRef.current?.pause();setActive(null);}
+  if(!supabase||confirmText.trim().toLocaleLowerCase("it")!==video.title.trim().toLocaleLowerCase("it"))return;
+  setDeletingId(video.id);setError("");
+  try{
+   if(/^https?:\/\//i.test(video.storage_path)){
+    const response=await fetch("/api/videos/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:video.storage_path})});
+    if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error("Eliminazione file non riuscita: "+(result.error||response.statusText));}
+   }else{
+    const {error:storageError}=await supabase.storage.from(BUCKET).remove([video.storage_path]);
+    if(storageError)throw new Error("Eliminazione file non riuscita: "+storageError.message);
+   }
+   if(video.cover_path)await supabase.storage.from(COVERS).remove([video.cover_path]);
+   const {error:db}=await supabase.from("shared_videos").delete().eq("id",video.id);
+   if(db)throw new Error("File rimosso ma catalogo non aggiornato: "+db.message);
+   setVideos(items=>items.filter(item=>item.id!==video.id));
+   if(active?.id===video.id){videoRef.current?.pause();setActive(null);}
+   setDeleteVideo(null);setConfirmText("");
+  }catch(err){setError(err instanceof Error?err.message:"Errore durante l'eliminazione.");}
+  finally{setDeletingId("");}
  }
  function videoUrl(video:Video){return /^https?:\/\//i.test(video.storage_path)?video.storage_path:supabase?.storage.from(BUCKET).getPublicUrl(video.storage_path).data.publicUrl||"";}
  function play(v:Video){setActive(v);setSpeed(1);}
@@ -130,9 +138,10 @@ export default function VideosPage(){
    {(busy||migrating)&&<div className="video-upload-progress"><div><span>{migrating?"Migrazione dei video esistenti":formatSize(loaded)+" / "+formatSize(file?.size||0)}</span><b>{progress}%</b></div><div className="progress"><i style={{width:progress+"%"}}/></div></div>}
   </section>
   {error&&<p className="library-error">{error}</p>}
+  {deleteVideo&&<div className="delete-modal-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget&&deletingId!==deleteVideo.id){setDeleteVideo(null);setConfirmText("");}}}><section className="delete-modal" role="dialog" aria-modal="true" aria-labelledby="delete-video-title"><span className="delete-modal-icon">!</span><h2 id="delete-video-title">Eliminare questo video?</h2><p>Stai per eliminare definitivamente <strong>{deleteVideo.title}</strong> dalla community. L’operazione non può essere annullata.</p><label htmlFor="delete-video-confirm">Per confermare, digita il nome esatto del video</label><input id="delete-video-confirm" autoFocus value={confirmText} onChange={e=>setConfirmText(e.target.value)} placeholder={deleteVideo.title} autoComplete="off" disabled={deletingId===deleteVideo.id}/><div className="delete-modal-actions"><button className="community-action" onClick={()=>{setDeleteVideo(null);setConfirmText("");}} disabled={deletingId===deleteVideo.id}>Annulla</button><button className="delete-confirm-button" disabled={confirmText.trim().toLocaleLowerCase("it")!==deleteVideo.title.trim().toLocaleLowerCase("it")||deletingId===deleteVideo.id} onClick={()=>void remove(deleteVideo)}>{deletingId===deleteVideo.id?"Eliminazione…":"Elimina definitivamente"}</button></div></section></div>}
   {loading?<p className="library-empty">Caricamento video…</p>:videos.length===0?<div className="community-empty"><span>▶</span><b>La videoteca è ancora vuota.</b><p>Carica il primo video della community.</p></div>:<section className="video-grid">{videos.map((v,i)=><article className="video-card" key={v.id}>
    <button className="video-thumb" onClick={()=>play(v)} aria-label={"Riproduci "+v.title}>{v.cover_url?<img src={v.cover_url} alt=""/>:<span>▶</span>}<small>{String(i+1).padStart(2,"0")}</small><b>▶ Guarda</b></button>
-   <div className="video-card-body"><h3>{v.title}</h3>{v.description&&<p>{v.description}</p>}<span className="video-date">{new Date(v.created_at).toLocaleDateString("it-IT")}</span><div className="video-actions"><button onClick={()=>play(v)}>Riproduci</button><button onClick={()=>void edit(v)}>Modifica</button><label htmlFor={"video-cover-"+v.id}>{v.cover_url?"Cambia copertina":"Aggiungi copertina"}</label><input id={"video-cover-"+v.id} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={e=>void cover(v,e)}/><button className="video-remove" onClick={()=>void remove(v)}>Elimina</button></div></div>
+   <div className="video-card-body"><h3>{v.title}</h3>{v.description&&<p>{v.description}</p>}<span className="video-date">{new Date(v.created_at).toLocaleDateString("it-IT")}</span><div className="video-actions"><button onClick={()=>play(v)}>Riproduci</button><button onClick={()=>void edit(v)}>Modifica</button><label htmlFor={"video-cover-"+v.id}>{v.cover_url?"Cambia copertina":"Aggiungi copertina"}</label><input id={"video-cover-"+v.id} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={e=>void cover(v,e)}/><button className="video-remove" onClick={()=>{setDeleteVideo(v);setConfirmText("");setError("");}}>Elimina</button></div></div>
   </article>)}</section>}
   {active&&<div className="video-modal" role="dialog" aria-modal="true" aria-label={active.title}><div className="video-modal-head"><div><span className="step">ORA IN RIPRODUZIONE</span><h2>{active.title}</h2></div><button onClick={()=>{videoRef.current?.pause();setActive(null);}}>×</button></div><video ref={videoRef} key={active.id} src={videoUrl(active)} controls autoPlay playsInline poster={active.cover_url||undefined} onError={()=>setError("Impossibile riprodurre il video. Verifica la connessione.")}/><div className="video-modal-foot"><span>{active.description}</span><label>VELOCITÀ <select value={speed} onChange={e=>setSpeed(Number(e.target.value))}>{[0.5,0.75,1,1.25,1.5,1.75,2].map(n=><option key={n} value={n}>{n}×</option>)}</select></label></div></div>}
   <footer><span>NOTES TTS <span className="footer-dot">•</span> FATTO PER GUARDARE</span><span>VIDEO · COMMUNITY</span></footer>
