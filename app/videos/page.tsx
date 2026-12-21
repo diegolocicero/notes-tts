@@ -35,7 +35,7 @@ export default function VideosPage(){
  }
  async function migrateLegacyVideos(items:Video[]){
   if(!supabase||migrating)return;
-  const legacy=items.filter(v=>!/^https?:\\/\\//i.test(v.storage_path));
+  const legacy=items.filter(v=>!/^https?:\/\//i.test(v.storage_path));
   if(!legacy.length)return;
   setMigrating(true);setError("");setProgress(0);setLoaded(0);
   try{
@@ -105,7 +105,7 @@ export default function VideosPage(){
  }
  async function remove(video:Video){
   if(!supabase||!window.confirm('Eliminare definitivamente "'+video.title+'"?'))return;
-  if(/^https?:\\/\\//i.test(video.storage_path)){
+  if(/^https?:\/\//i.test(video.storage_path)){
    const response=await fetch("/api/videos/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:video.storage_path})});
    if(!response.ok){const result=await response.json().catch(()=>({}));setError("Eliminazione file non riuscita: "+(result.error||response.statusText));return;}
   }else{
@@ -118,7 +118,7 @@ export default function VideosPage(){
   setVideos(v=>v.filter(x=>x.id!==video.id));
   if(active?.id===video.id){videoRef.current?.pause();setActive(null);}
  }
- function videoUrl(video:Video){return /^https?:\\/\\//i.test(video.storage_path)?video.storage_path:supabase?.storage.from(BUCKET).getPublicUrl(video.storage_path).data.publicUrl||"";}
+ function videoUrl(video:Video){return /^https?:\/\//i.test(video.storage_path)?video.storage_path:supabase?.storage.from(BUCKET).getPublicUrl(video.storage_path).data.publicUrl||"";}
  function play(v:Video){setActive(v);setSpeed(1);}
 
  return <main className="shell community-shell videos-shell">
